@@ -14,18 +14,16 @@ jobs:
     strategy:
       matrix:
         include:
-          - goarch: amd64
-            deb_arch: amd64
-          - goarch: arm64
-            deb_arch: arm64
+          - deb_arch: amd64
+            target: x86_64-unknown-linux-musl
+          - deb_arch: arm64
+            target: aarch64-unknown-linux-musl
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.3"
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --target "${{ matrix.target }}"
 
       - name: Get version
         id: version
@@ -33,45 +31,24 @@ jobs:
 
       - name: Build binary
         env:
-          GOOS: linux
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
         run: |
-          go build -trimpath -ldflags="-s -w" -o ipv6-relay ./cmd/ipv6-relay
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/src/ipv6-relay"$'\x1f'"--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+          cargo +stable build --locked --release --target "${{ matrix.target }}"
+          install -m 755 "target/${{ matrix.target }}/release/ipv6-relay" ipv6-relay
+
+      - name: Run regression tests
+        if: matrix.deb_arch == 'amd64'
+        run: |
+          cargo +stable test --locked
+          sudo python3 tools/test_relay_linux.py ./ipv6-relay
 
       - name: Build .deb package
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           ARCH="${{ matrix.deb_arch }}"
-          PKG="ipv6-relay_${VERSION}_${ARCH}"
-          mkdir -p "$PKG/DEBIAN" \
-                   "$PKG/usr/sbin" \
-                   "$PKG/usr/lib/systemd/system" \
-                   "$PKG/etc/ipv6-relay"
-          install -m 755 ipv6-relay "$PKG/usr/sbin/ipv6-relay"
-          install -m 644 ipv6-relay.service "$PKG/usr/lib/systemd/system/ipv6-relay.service"
-          install -m 644 config.json.example "$PKG/etc/ipv6-relay/config.json"
-          {
-          printf 'Package: ipv6-relay\n'
-          printf 'Version: %s\n' "$VERSION"
-          printf 'Architecture: %s\n' "$ARCH"
-          printf 'Maintainer: ipv6-relay developers\n'
-          printf 'Section: net\n'
-          printf 'Priority: optional\n'
-          printf 'Description: Lightweight IPv6 relay daemon (DHCPv6 / RA / NDP relay)\n'
-          } > "$PKG/DEBIAN/control"
-          printf '/etc/ipv6-relay/config.json\n' > "$PKG/DEBIAN/conffiles"
-          {
-          printf '#!/bin/sh\n'
-          printf 'set -e\n'
-          printf 'if command -v systemctl >/dev/null 2>&1; then\n'
-          printf '    systemctl daemon-reload >/dev/null 2>&1 || true\n'
-          printf 'fi\n'
-          printf 'echo "Edit /etc/ipv6-relay/config.json, then run: systemctl enable --now ipv6-relay"\n'
-          } > "$PKG/DEBIAN/postinst"
-          chmod 755 "$PKG/DEBIAN/postinst"
-          dpkg-deb --root-owner-group --build "$PKG"
-          mv "${PKG}.deb" "ipv6-relay_${VERSION}_linux_${ARCH}.deb"
+          sh tools/build_deb.sh "$VERSION" "$ARCH" ipv6-relay "ipv6-relay_${VERSION}_linux_${ARCH}.deb"
 
       - name: Build generic tarball
         run: |
@@ -83,12 +60,12 @@ jobs:
           install -m 644 ipv6-relay.service "$STAGE/ipv6-relay.service"
           install -m 644 config.json.example "$STAGE/config.json.example"
           install -m 644 README.md LICENSE "$STAGE/"
-          tar --owner=0 --group=0 --numeric-owner -czf "${STAGE}.tar.gz" "$STAGE"
+          tar -czf "${STAGE}.tar.gz" "$STAGE"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: dist-${{ matrix.goarch }}
+          name: dist-${{ matrix.deb_arch }}
           path: |
             ipv6-relay_*.deb
             ipv6-relay_*.tar.gz
@@ -115,3 +92,4 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

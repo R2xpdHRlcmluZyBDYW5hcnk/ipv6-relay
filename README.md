@@ -1,31 +1,26 @@
 # ipv6-relay
 
-A Linux IPv6 relay daemon supporting DHCPv6, Router Advertisements (RA), and Neighbor Discovery (NDP). Written in Go, it includes a sample JSON configuration and a systemd service unit.
+A Linux IPv6 relay daemon supporting DHCPv6, Router Advertisements (RA), and Neighbor Discovery (NDP). It is written in Rust and ships a statically linked binary for amd64 and arm64.
 
 ## Build
 
-The project and release workflow use Go 1.27.3. The module requires Go 1.25.0 or later.
-
 ```bash
-git clone https://gitee.com/Y2FuYXJ5/ipv6-relay.git
-cd ipv6-relay
-go build -o ipv6-relay ./cmd/ipv6-relay
-sudo install -m 755 ipv6-relay /usr/sbin/ipv6-relay
+cargo build --locked --release
 ```
 
 ## Cross-compilation
 
-Build a static binary for an ARM64 Linux router:
+Build a static binary and Debian package for an ARM64 Linux router from Linux or WSL.
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o ipv6-relay-arm64 ./cmd/ipv6-relay
+rustup target add aarch64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+  cargo build --locked --release --target aarch64-unknown-linux-musl
+sh tools/build_deb.sh 0.3.0 arm64 target/aarch64-unknown-linux-musl/release/ipv6-relay \
+  ipv6-relay_0.3.0_linux_arm64.deb
 ```
 
-Copy it to the target router. Replace `router.example` with the router's hostname or IP address.
-
-```bash
-scp ipv6-relay-arm64 root@router.example:/usr/sbin/ipv6-relay
-```
+Copy the `.deb` to the target router and install it with `sudo dpkg -i path/to/ipv6-relay.deb`. For an upgrade, keep the existing configuration when prompted and use `sudo systemctl restart ipv6-relay` to start the new version.
 
 ## Usage
 
@@ -92,7 +87,7 @@ Command-line options:
 | `-v` | Show the version |
 | `-h` | Show help |
 
-Send `SIGHUP` to reload the configuration without restarting the process (`systemctl reload ipv6-relay`). If the JSON cannot be parsed, an interface name is invalid, or the same interface is configured more than once, the service keeps its current configuration and logs an error.
+Send `SIGHUP` to reload the configuration without restarting the process (`systemctl reload ipv6-relay`). The service validates the configuration and opens any required new sockets before applying the change. A failure keeps the current configuration active and is logged.
 
 ### 3. Manage with systemd (recommended)
 
@@ -114,21 +109,22 @@ sudo journalctl -u ipv6-relay -f
 
 ## Regression tests
 
-Run in a Linux environment that allows user and network namespaces. The tests create temporary interfaces, routes, and proxy neighbors in an isolated network.
+The network regression tests require Python 3.12 or newer, iproute2, util-linux, and permission to create Linux network namespaces. They exercise DHCPv6, RA, NDP, prefix withdrawal, and lifecycle handling across virtual links in private namespaces.
 
 ```bash
-unshare -Urn env IPV6_RELAY_NETNS_TEST=1 go test -race ./...
-go vet ./...
+cargo test --locked
+cargo build --locked
+sudo python3 tools/test_relay_linux.py target/debug/ipv6-relay
 ```
 
 ## Project structure
 
 ```
-├── cmd/ipv6-relay/     # Main entry point (main.go, CLI argument parsing)
-├── internal/relay/     # Core: config/engine/log and router (RA)/dhcpv6/ndp relay subsystems
+├── src/                # Relay event loop, DHCPv6, RA, NDP, netlink, and configuration
+├── tools/              # Debian packaging and Linux network tests
 ├── config.json.example # Sample configuration
 ├── ipv6-relay.service  # systemd service unit
-├── go.mod / go.sum
+├── Cargo.toml / Cargo.lock
 └── LICENSE
 ```
 
