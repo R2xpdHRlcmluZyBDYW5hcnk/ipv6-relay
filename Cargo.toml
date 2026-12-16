@@ -1,16 +1,16 @@
 [package]
 name = "ipv6-relay"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "MIT"
 
 [dependencies]
 anyhow = "1"
 log = "0.4"
-netlink-packet-core = "0.8"
-netlink-packet-route = "0.28"
-netlink-sys = "0.8"
-nix = { version = "0.30", features = ["poll", "signal", "socket", "user", "uio", "net"] }
+netlink-packet-core = "0.9"
+netlink-packet-route = "0.34"
+netlink-sys = "0.9"
+nix = { version = "0.32", features = ["poll", "signal", "socket", "user", "uio", "net"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = { version = "0.6", features = ["all"] }
