@@ -16,8 +16,8 @@ Build a static binary and Debian package for an ARM64 Linux router from Linux or
 rustup target add aarch64-unknown-linux-musl
 CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
   cargo build --locked --release --target aarch64-unknown-linux-musl
-sh tools/build_deb.sh 0.3.1 arm64 target/aarch64-unknown-linux-musl/release/ipv6-relay \
-  ipv6-relay_0.3.1_linux_arm64.deb
+sh tools/build_deb.sh 0.3.2 arm64 target/aarch64-unknown-linux-musl/release/ipv6-relay \
+  ipv6-relay_0.3.2_linux_arm64.deb
 ```
 
 Copy the `.deb` to the target router and install it with `sudo dpkg -i path/to/ipv6-relay.deb`. For an upgrade, keep the existing configuration when prompted and use `sudo systemctl restart ipv6-relay` to start the new version.
