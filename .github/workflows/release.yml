@@ -9,6 +9,11 @@ permissions:
   contents: write
 
 jobs:
+  verus:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verus.yml
+
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -72,7 +77,7 @@ jobs:
           retention-days: 1
 
   release:
-    needs: build
+    needs: [build, verus]
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts

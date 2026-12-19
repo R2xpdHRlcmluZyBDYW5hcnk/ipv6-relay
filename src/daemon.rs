@@ -15,6 +15,7 @@ use socket2::Socket;
 
 use crate::kernel::{self, Address, Event, Kernel, Link, NeighborKey};
 use crate::mirror::{self, Mirrors};
+use crate::policy::allow_withdrawal;
 use crate::router::{self, Prefix, Wan};
 use crate::sockets::{self, Datagram, Listeners};
 use crate::{config, dhcp, logging};
@@ -554,8 +555,7 @@ impl Daemon {
             self.withdrawals.remove(&prefix);
         }
         for prefix in changes.withdrawn {
-            if self.notify_prefix
-                && !self.prefix_live(prefix, now)
+            if allow_withdrawal(self.notify_prefix, self.prefix_live(prefix, now))
                 && !self.withdrawals.contains_key(&prefix)
             {
                 self.withdrawals.insert(
@@ -649,8 +649,7 @@ impl Daemon {
             .collect();
         for prefix in due {
             let mut watch = self.withdrawals.remove(&prefix).expect("due withdrawal");
-            if self.notify_prefix
-                && !self.prefix_live(prefix, now)
+            if allow_withdrawal(self.notify_prefix, self.prefix_live(prefix, now))
                 && self.send_withdrawal(&watch, prefix)
             {
                 watch.at = now + self.withdrawal_interval;

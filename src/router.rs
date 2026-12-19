@@ -3,6 +3,8 @@ use std::fmt;
 use std::net::Ipv6Addr;
 use std::time::{Duration, Instant};
 
+use crate::policy::{network_address, next_misses, option_size};
+
 pub const ROUTER_SOLICITATION: u8 = 133;
 pub const ROUTER_ADVERTISEMENT: u8 = 134;
 pub const NEIGHBOR_SOLICITATION: u8 = 135;
@@ -33,9 +35,8 @@ pub struct Prefix {
 
 impl Prefix {
     fn new(address: Ipv6Addr, bits: u8) -> Self {
-        let mask = u128::MAX.checked_shl(128 - u32::from(bits)).unwrap_or(0);
         Self {
-            address: Ipv6Addr::from(u128::from(address) & mask),
+            address: Ipv6Addr::from(network_address(address.into(), bits)),
             bits,
         }
     }
@@ -51,6 +52,7 @@ impl fmt::Display for Prefix {
     }
 }
 
+#[derive(Default)]
 struct Lease {
     deadline: Option<Instant>,
     misses: u64,
@@ -87,28 +89,19 @@ impl Wan {
             }
             let deadline =
                 (seconds != u32::MAX).then(|| now + Duration::from_secs(u64::from(seconds)));
-            self.leases.insert(
-                prefix,
-                Lease {
-                    deadline,
-                    misses: 0,
-                },
-            );
+            self.leases.entry(prefix).or_default().deadline = deadline;
             changes.renewed.push(prefix);
         }
         self.leases.retain(|prefix, lease| {
-            match pios.get(prefix) {
-                Some(0) => {}
-                Some(_) => return true,
-                None => {
-                    lease.misses = lease.misses.saturating_add(1);
-                    if lease.misses < miss_limit || lease.valid(now) {
-                        return true;
-                    }
-                }
+            let lifetime = pios.get(prefix).copied();
+            if let Some(misses) = next_misses(lifetime, lease.valid(now), lease.misses, miss_limit)
+            {
+                lease.misses = misses;
+                true
+            } else {
+                changes.withdrawn.push(*prefix);
+                false
             }
-            changes.withdrawn.push(*prefix);
-            false
         });
         Some(changes)
     }
@@ -146,11 +139,6 @@ fn read_pios(packet: &[u8]) -> Option<HashMap<Prefix, u32>> {
         options = &options[size..];
     }
     Some(pios)
-}
-
-fn option_size(options: &[u8]) -> Option<usize> {
-    let size = usize::from(*options.get(1)?) * 8;
-    (size > 0 && size <= options.len()).then_some(size)
 }
 
 pub fn rewrite_source_option(packet: &mut [u8], mac: [u8; 6]) {
@@ -250,6 +238,48 @@ mod tests {
         let withdrawal = wan.withdrawal(prefix).unwrap();
         assert_eq!(&withdrawal[4..16], &ra[4..16]);
         assert_eq!(&withdrawal[20..28], &[0; 8]);
+    }
+
+    #[test]
+    fn renewal_restarts_the_miss_window_even_after_expiry() {
+        let mut wan = Wan::default();
+        let now = Instant::now();
+        let address = "2001:db8:4::1".parse().unwrap();
+        let prefix = Prefix::new(address, 64);
+        let ra = advertisement(address, 1);
+        let omitted = &ra[..16];
+        let later = now + Duration::from_secs(1);
+        wan.observe(&ra, now, 2).unwrap();
+        assert!(wan.observe(omitted, later, 2).unwrap().withdrawn.is_empty());
+        assert_eq!(wan.observe(&ra, later, 2).unwrap().renewed, [prefix]);
+        let expired = later + Duration::from_secs(1);
+        assert!(
+            wan.observe(omitted, expired, 2)
+                .unwrap()
+                .withdrawn
+                .is_empty()
+        );
+        assert_eq!(
+            wan.observe(omitted, expired, 2).unwrap().withdrawn,
+            [prefix]
+        );
+        assert!(
+            wan.observe(omitted, expired, 2)
+                .unwrap()
+                .withdrawn
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn prefix_membership_uses_only_the_network_bits() {
+        let addr = "2001:db8:1::1".parse().unwrap();
+        let other = "2001:db8:1::2".parse().unwrap();
+        assert!(Prefix::new(addr, 0).contains(Ipv6Addr::LOCALHOST));
+        assert!(Prefix::new(addr, 126).contains(other));
+        assert!(!Prefix::new(addr, 127).contains(other));
+        assert!(Prefix::new(addr, 128).contains(addr));
+        assert!(!Prefix::new(addr, 128).contains(other));
     }
 
     #[test]

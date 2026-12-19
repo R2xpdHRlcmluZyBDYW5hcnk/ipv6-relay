@@ -117,11 +117,31 @@ cargo build --locked
 sudo python3 tools/test_relay_linux.py target/debug/ipv6-relay
 ```
 
+## Verus verification
+
+Run `sh tools/verify.sh` on x86-64 Linux or WSL with rustup, curl, unzip and
+sha256sum installed. The script checks the SHA-256 of the pinned Verus release
+and installs its Rust toolchain through rustup. To use an existing installation,
+run `VERUS=/absolute/path/to/verus sh tools/verify.sh`. Normal Cargo builds
+need no Verus dependencies.
+
+Verus checks the production functions in [src/policy.rs](src/policy.rs).
+The contracts cover one prefix lease update at a time, the guard for
+synthetic withdrawals, IPv6 network masking, ND option lengths, DHCPv6 hop
+counts and reply ports. The daemon supplies the current lifetime status
+and the result of checking all WANs. Clock and table updates, forwarding
+upstream RAs, timers and kernel operations remain outside the proof. Keep
+running the regression tests above.
+
+Use **Actions → Verus → Run workflow** for a standalone check. Pushing a
+`v*` tag runs verification once alongside both builds. Publication requires
+the builds and verification to pass.
+
 ## Project structure
 
 ```
 ├── src/                # Relay event loop, DHCPv6, RA, NDP, netlink, and configuration
-├── tools/              # Debian packaging and Linux network tests
+├── tools/              # Verus verification, Debian packaging and Linux network tests
 ├── config.json.example # Sample configuration
 ├── ipv6-relay.service  # systemd service unit
 ├── Cargo.toml / Cargo.lock

@@ -1,14 +1,13 @@
 use std::net::Ipv6Addr;
 
-pub const CLIENT_PORT: u16 = 546;
-pub const SERVER_PORT: u16 = 547;
+#[cfg(test)]
+use crate::policy::CLIENT_PORT;
+pub use crate::policy::{HOP_LIMIT, SERVER_PORT};
+use crate::policy::{RELAY_FORWARD, RELAY_HEADER, RELAY_REPLY, forward_hops, reply_port};
+
 pub const SERVER_GROUP: Ipv6Addr = Ipv6Addr::new(0xff05, 0, 0, 0, 0, 0, 1, 3);
 pub const RELAY_GROUP: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 1, 2);
-pub const HOP_LIMIT: u8 = 32;
 
-const RELAY_FORWARD: u8 = 12;
-const RELAY_REPLY: u8 = 13;
-const RELAY_HEADER: usize = 34;
 const INTERFACE_ID: u16 = 18;
 const RELAY_MESSAGE: u16 = 9;
 
@@ -19,18 +18,7 @@ pub fn relay_forward(
     link: Ipv6Addr,
     index: u32,
 ) -> Option<Vec<u8>> {
-    let kind = *data.first()?;
-    let hops = match kind {
-        2 | 7 | 10 | RELAY_REPLY => return None,
-        RELAY_FORWARD
-            if source_port == SERVER_PORT && data.len() >= RELAY_HEADER && data[1] < HOP_LIMIT =>
-        {
-            data[1] + 1
-        }
-        RELAY_FORWARD => return None,
-        _ if source_port == CLIENT_PORT && data.len() >= 4 => 0,
-        _ => return None,
-    };
+    let hops = forward_hops(data, source_port)?;
     if source.is_unspecified() || source.is_multicast() || source.to_ipv4_mapped().is_some() {
         return None;
     }
@@ -83,16 +71,10 @@ pub fn relay_reply(data: &[u8], source_port: u16) -> Option<Reply<'_>> {
         options = &tail[length..];
     }
     let payload = payload?;
-    let port = match payload {
-        [RELAY_REPLY, ..] if payload.len() >= RELAY_HEADER => SERVER_PORT,
-        [RELAY_REPLY, ..] => return None,
-        [_, _, _, _, ..] => CLIENT_PORT,
-        _ => return None,
-    };
     Some(Reply {
         index: index?,
         peer,
-        port,
+        port: reply_port(payload)?,
         payload,
     })
 }

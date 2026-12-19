@@ -4,6 +4,7 @@ mod dhcp;
 mod kernel;
 mod logging;
 mod mirror;
+mod policy;
 mod router;
 mod sockets;
 
