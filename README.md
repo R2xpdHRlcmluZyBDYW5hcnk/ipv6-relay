@@ -117,6 +117,19 @@ cargo build --locked
 sudo python3 tools/test_relay_linux.py target/debug/ipv6-relay
 ```
 
+## Daemon model checking
+
+Run `sh tools/check_model.sh` with Java 21, curl and sha256sum. TLC checks
+the [finite TLA+ model](model/README.md) of the event loop and protocol
+state together, including failed reloads, stale events, link changes,
+route reconciliation, timers and shutdown. The model documentation lists
+the bounds, fairness assumptions and the mapping to Rust. Model checking
+does not establish that every Rust execution conforms to the model.
+
+The **Daemon model** workflow runs on pushes to main, pull requests and
+manual dispatch. Publishing a release requires both the model check and
+Verus to pass alongside the builds.
+
 ## Verus verification
 
 Run `sh tools/verify.sh` on x86-64 Linux or WSL with rustup, curl, unzip and
@@ -134,8 +147,7 @@ upstream RAs, timers and kernel operations remain outside the proof. Keep
 running the regression tests above.
 
 Use **Actions → Verus → Run workflow** for a standalone check. Pushing a
-`v*` tag runs verification once alongside both builds. Publication requires
-the builds and verification to pass.
+`v*` tag runs Verus once alongside both builds and the daemon model check.
 
 ## Project structure
 
