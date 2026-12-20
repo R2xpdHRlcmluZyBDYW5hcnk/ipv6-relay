@@ -1,17 +1,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::net::Ipv6Addr;
-use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::platform::Socket;
+use crate::platform::{AsFd, PollFd, SignalFd, poll};
 use anyhow::{Context, Result, ensure};
 use log::{debug, error, warn};
 use nix::errno::Errno;
 use nix::libc;
-use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
-use nix::sys::signalfd::SignalFd;
-use socket2::Socket;
+use nix::poll::{PollFlags, PollTimeout};
 
 use crate::kernel::{self, Address, Event, Kernel, Link, NeighborKey};
 use crate::mirror::{self, Mirrors};
@@ -370,35 +369,45 @@ impl Daemon {
 
     pub fn run(&mut self) -> Result<()> {
         loop {
-            for action in self.poll_ready().context("wait for relay input")? {
-                match action {
-                    Ready::Signal => {
-                        while let Some(signal) = self.signals.read_signal()? {
-                            match signal.ssi_signo as libc::c_int {
-                                libc::SIGINT | libc::SIGTERM => return Ok(()),
-                                libc::SIGHUP => {
-                                    if let Err(err) = self.reload() {
-                                        error!("Keeping previous configuration: {err:#}");
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    Ready::Netlink => {
-                        for event in self.kernel.events().context("read netlink events")? {
-                            self.handle_event(event);
-                        }
-                    }
-                    Ready::Packet {
-                        name,
-                        generation,
-                        kind,
-                    } => self.read_packets(&name, generation, kind),
-                }
+            let batch = self.poll_ready().context("wait for relay input")?;
+            if !self.process_batch(batch)? {
+                return Ok(());
             }
             self.run_timers();
         }
+    }
+
+    // Process one poll snapshot. A signal or netlink event can retire a
+    // listener before a later packet in this same snapshot is dispatched.
+    fn process_batch(&mut self, batch: Vec<Ready>) -> Result<bool> {
+        for action in batch {
+            match action {
+                Ready::Signal => {
+                    while let Some(signal) = self.signals.read_signal()? {
+                        match signal.ssi_signo as libc::c_int {
+                            libc::SIGINT | libc::SIGTERM => return Ok(false),
+                            libc::SIGHUP => {
+                                if let Err(err) = self.reload() {
+                                    error!("Keeping previous configuration: {err:#}");
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Ready::Netlink => {
+                    for event in self.kernel.events().context("read netlink events")? {
+                        self.handle_event(event);
+                    }
+                }
+                Ready::Packet {
+                    name,
+                    generation,
+                    kind,
+                } => self.read_packets(&name, generation, kind),
+            }
+        }
+        Ok(true)
     }
 
     fn poll_ready(&self) -> nix::Result<Vec<Ready>> {

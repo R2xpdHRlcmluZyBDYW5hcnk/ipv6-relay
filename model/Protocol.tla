@@ -26,17 +26,23 @@ Retired(p) == p.leases = Empty /\ p.watch = 0
 Down(p) == [p EXCEPT !.attempts = 0]
 Offline(p) == p.attempts = 0
 ChangeWAN(p, w) ==
-    [p EXCEPT !.leases[w] = Missing, !.watch = IF @ = w THEN 0 ELSE @]
+    [p EXCEPT !.leases[w] = Missing, !.watch = IF @ = w THEN 0 ELSE @,
+              !.attempts = IF w = 1 THEN 3 ELSE @]
 WANChanged(p, n, w) ==
     /\ n.leases[w] = Missing /\ n.leases[3 - w] = p.leases[3 - w]
     /\ n.watch # w /\ (p.watch # w => n.watch = p.watch)
-    /\ n.notify = p.notify /\ n.attempts = p.attempts
+    /\ n.notify = p.notify /\ n.attempts = (IF w = 1 THEN 3 ELSE p.attempts)
 Configure(p, enabled) ==
     [p EXCEPT !.notify = enabled, !.watch = IF enabled THEN @ ELSE 0]
 Configured(p, n, enabled) ==
     /\ n.notify = enabled /\ n.attempts = p.attempts /\ n.leases = p.leases
     /\ n.watch = (IF enabled THEN p.watch ELSE 0)
 ClearOrphan(route) == TRUE
+\* A routing-policy change clears learned mirrors. Only active listeners
+\* reseed them from the representative neighbor in the kernel snapshot.
+RetainLearned(d, routes) == d.learned /\ (d.up \/ routes = d.routes)
+LearningOK(d, n) ==
+    IF ~d.up /\ n.routes # d.routes THEN ~n.learned ELSE n.learned = d.learned
 Expunge(p) == p
 Swept(p, n) == p = n
 
@@ -141,4 +147,5 @@ TimerOK(p, event, up, out) ==
               IN /\ [n EXCEPT !.watch = p.watch] = p
                  /\ n.watch = (IF eligible /\ event # "empty" THEN p.watch ELSE 0)
                  /\ out.effect = (IF eligible /\ event = "users" THEN "withdraw" ELSE "none")
+Effect(out) == out.effect
 =============================================================================
