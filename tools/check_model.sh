@@ -13,7 +13,8 @@ else
     curl -fsSL --retry 3 -o "$jar" \
         https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
 fi
-echo "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  $jar" | sha256sum -c -
+# TLA+ v1.8.0 release asset 949717512, built from 52a6ba2d8259ab43c365cc525d4f36e4da2986c9.
+echo "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8  $jar" | sha256sum -c -
 cp "$model/Daemon.tla" "$model/Protocol.tla" "$model/Daemon.cfg" "$model/Refinement.tla" "$work/"
 cd "$work"
 java -XX:+UseParallelGC -Xmx2g -cp tla2tools.jar tlc2.TLC \
