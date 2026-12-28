@@ -23,6 +23,9 @@ install -d "$stage/DEBIAN" "$stage/usr/sbin" "$stage/usr/lib/systemd/system" "$s
 install -m 755 "$binary" "$stage/usr/sbin/ipv6-relay"
 install -m 644 "$repo/ipv6-relay.service" "$stage/usr/lib/systemd/system/ipv6-relay.service"
 install -m 644 "$repo/config.json.example" "$stage/etc/ipv6-relay/config.json"
+policy="$stage/usr/share/ipv6-relay/selinux"
+install -d "$policy"
+install -m 644 "$repo/selinux/service.cil" "$repo/selinux/render.py" "$repo/selinux/USAGE.md" "$policy/"
 cat > "$stage/DEBIAN/control" <<EOF
 Package: ipv6-relay
 Version: $version
@@ -30,6 +33,7 @@ Architecture: $arch
 Maintainer: ipv6-relay developers
 Section: net
 Priority: optional
+Suggests: policycoreutils, selinux-policy-default, python3
 Description: Lightweight IPv6 relay daemon (DHCPv6 / RA / NDP relay)
 EOF
 printf '/etc/ipv6-relay/config.json\n' > "$stage/DEBIAN/conffiles"
@@ -39,6 +43,7 @@ set -e
 if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload 2>/dev/null || true
 fi
+echo "Optional SELinux setup: /usr/share/ipv6-relay/selinux/USAGE.md"
 echo "For a new installation, edit /etc/ipv6-relay/config.json and enable ipv6-relay with systemctl."
 echo "When upgrading, restart ipv6-relay to start using the upgraded binary."
 EOF

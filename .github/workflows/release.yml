@@ -52,6 +52,7 @@ jobs:
         if: matrix.deb_arch == 'amd64'
         run: |
           cargo +stable test --locked
+          python3 -B tools/test_selinux.py
           sudo python3 tools/test_relay_linux.py ./ipv6-relay
 
       - name: Build .deb package
@@ -59,6 +60,10 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           ARCH="${{ matrix.deb_arch }}"
           sh tools/build_deb.sh "$VERSION" "$ARCH" ipv6-relay "ipv6-relay_${VERSION}_linux_${ARCH}.deb"
+          dpkg-deb -x "ipv6-relay_${VERSION}_linux_${ARCH}.deb" unpacked
+          for file in service.cil render.py USAGE.md; do
+            cmp "selinux/$file" "unpacked/usr/share/ipv6-relay/selinux/$file"
+          done
 
       - name: Build generic tarball
         run: |
@@ -70,6 +75,8 @@ jobs:
           install -m 644 ipv6-relay.service "$STAGE/ipv6-relay.service"
           install -m 644 config.json.example "$STAGE/config.json.example"
           install -m 644 README.md LICENSE "$STAGE/"
+          install -d "$STAGE/selinux"
+          install -m 644 selinux/service.cil selinux/render.py selinux/USAGE.md "$STAGE/selinux/"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
 
       - name: Upload artifacts
